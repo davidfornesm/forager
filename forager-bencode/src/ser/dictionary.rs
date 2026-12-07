@@ -1,7 +1,6 @@
 use crate::ser::error::{Error, Result};
 use crate::ser::key::KeySerializer;
 use crate::ser::serializer::Serializer;
-use crate::token::Token;
 use serde::Serialize;
 use serde::ser::{SerializeMap, SerializeStruct};
 use std::cmp::Ordering;
@@ -10,7 +9,6 @@ use std::io::Write;
 pub(crate) struct DictionarySerializer<'s, W, K> {
     serializer: &'s mut Serializer<W>,
     last_key: Option<K>,
-    next_element: Element,
 }
 
 impl<'s, W: Write, K: AsRef<[u8]>> DictionarySerializer<'s, W, K> {
@@ -18,54 +16,30 @@ impl<'s, W: Write, K: AsRef<[u8]>> DictionarySerializer<'s, W, K> {
         Self {
             serializer,
             last_key: None,
-            next_element: Element::Key,
         }
     }
 
-    fn write_key(&mut self, key: &[u8]) -> Result<()> {
-        match self.next_element {
-            Element::Value => return Err(Error::key_without_value()),
-            Element::Key => {
-                if let Some(last_key) = &self.last_key {
-                    match key.cmp(last_key.as_ref()) {
-                        Ordering::Less => return Err(Error::unsorted_key()),
-                        Ordering::Equal => return Err(Error::duplicate_key()),
-                        Ordering::Greater => {}
-                    }
-                }
-            }
+    fn check_key(&self, key: &[u8]) -> Result<()> {
+        match &self.last_key {
+            Some(last_key) => match key.cmp(last_key.as_ref()) {
+                Ordering::Less => Err(Error::unsorted_key()),
+                Ordering::Equal => Err(Error::duplicate_key()),
+                Ordering::Greater => Ok(()),
+            },
+            None => Ok(()),
         }
-        self.serializer.write_token(Token::Bytes(key))?;
-        self.next_element = Element::Value;
-        Ok(())
-    }
-
-    fn write_value<T>(&mut self, value: &T) -> Result<()>
-    where
-        T: ?Sized + Serialize,
-    {
-        match self.next_element {
-            Element::Key => return Err(Error::value_without_key()),
-            Element::Value => {}
-        }
-        value.serialize(&mut *self.serializer)?;
-        self.next_element = Element::Key;
-        Ok(())
     }
 
     pub(crate) fn finish(self) -> Result<&'s mut Serializer<W>> {
-        match self.next_element {
-            Element::Value => return Err(Error::key_without_value()),
-            Element::Key => {}
-        }
-        self.serializer.write_token(Token::End)?;
+        self.serializer.write_end()?;
         Ok(self.serializer)
     }
 }
 
 impl<W: Write> DictionarySerializer<'_, W, Vec<u8>> {
-    pub(crate) fn write_transient_key(&mut self, key: &[u8]) -> Result<()> {
-        self.write_key(key)?;
+    pub(crate) fn write_key(&mut self, key: &[u8]) -> Result<()> {
+        self.check_key(key)?;
+        self.serializer.write_bytes(key)?;
         match &mut self.last_key {
             Some(last_key) => key.clone_into(last_key),
             None => self.last_key = Some(key.to_vec()),
@@ -75,8 +49,9 @@ impl<W: Write> DictionarySerializer<'_, W, Vec<u8>> {
 }
 
 impl<W: Write> DictionarySerializer<'_, W, &'static [u8]> {
-    fn write_static_key(&mut self, key: &'static [u8]) -> Result<()> {
-        self.write_key(key)?;
+    fn write_key(&mut self, key: &'static [u8]) -> Result<()> {
+        self.check_key(key)?;
+        self.serializer.write_bytes(key)?;
         self.last_key = Some(key);
         Ok(())
     }
@@ -97,7 +72,7 @@ impl<W: Write> SerializeMap for DictionarySerializer<'_, W, Vec<u8>> {
     where
         T: ?Sized + Serialize,
     {
-        self.write_value(value)
+        value.serialize(&mut *self.serializer)
     }
 
     fn end(self) -> Result<Self::Ok> {
@@ -114,8 +89,8 @@ impl<W: Write> SerializeStruct for DictionarySerializer<'_, W, &'static [u8]> {
     where
         T: ?Sized + Serialize,
     {
-        self.write_static_key(key.as_bytes())?;
-        self.write_value(value)?;
+        self.write_key(key.as_bytes())?;
+        value.serialize(&mut *self.serializer)?;
         Ok(())
     }
 
@@ -123,9 +98,4 @@ impl<W: Write> SerializeStruct for DictionarySerializer<'_, W, &'static [u8]> {
         self.finish()?;
         Ok(())
     }
-}
-
-enum Element {
-    Key,
-    Value,
 }

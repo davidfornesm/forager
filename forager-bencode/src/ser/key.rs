@@ -91,7 +91,7 @@ impl<W: Write> ser::Serializer for KeySerializer<'_, '_, W> {
     }
 
     fn serialize_bytes(self, v: &[u8]) -> Result<Self::Ok> {
-        self.dictionary_serializer.write_transient_key(v)
+        self.dictionary_serializer.write_key(v)
     }
 
     fn serialize_none(self) -> Result<Self::Ok> {

@@ -2,7 +2,6 @@ use crate::ser::dictionary::DictionarySerializer;
 use crate::ser::error::{Error, Result};
 use crate::ser::list::ListSerializer;
 use crate::ser::variant::VariantSerializer;
-use crate::token::Token;
 use serde::{Serialize, ser};
 use std::fmt::NumBuffer;
 use std::io::Write;
@@ -34,32 +33,36 @@ impl<W: Write> Serializer<W> {
         Self { writer }
     }
 
-    pub(crate) fn write_token(&mut self, token: Token<'_>) -> Result<()> {
-        match token {
-            Token::Integer(integer) => {
-                let mut buffer = NumBuffer::new();
-                self.writer.write_all(b"i")?;
-                self.writer
-                    .write_all(integer.format_into(&mut buffer).as_bytes())?;
-                self.writer.write_all(b"e")?;
-            }
-            Token::Bytes(bytes) => {
-                let mut buffer = NumBuffer::new();
-                self.writer
-                    .write_all(bytes.len().format_into(&mut buffer).as_bytes())?;
-                self.writer.write_all(b":")?;
-                self.writer.write_all(bytes)?;
-            }
-            Token::List => {
-                self.writer.write_all(b"l")?;
-            }
-            Token::Dictionary => {
-                self.writer.write_all(b"d")?;
-            }
-            Token::End => {
-                self.writer.write_all(b"e")?;
-            }
-        }
+    pub(crate) fn write_integer(&mut self, value: i64) -> Result<()> {
+        let mut buffer = NumBuffer::new();
+        self.writer.write_all(b"i")?;
+        self.writer
+            .write_all(value.format_into(&mut buffer).as_bytes())?;
+        self.write_end()?;
+        Ok(())
+    }
+
+    pub(crate) fn write_bytes(&mut self, value: &[u8]) -> Result<()> {
+        let mut buffer = NumBuffer::new();
+        self.writer
+            .write_all(value.len().format_into(&mut buffer).as_bytes())?;
+        self.writer.write_all(b":")?;
+        self.writer.write_all(value)?;
+        Ok(())
+    }
+
+    pub(crate) fn write_list(&mut self) -> Result<()> {
+        self.writer.write_all(b"l")?;
+        Ok(())
+    }
+
+    pub(crate) fn write_dictionary(&mut self) -> Result<()> {
+        self.writer.write_all(b"d")?;
+        Ok(())
+    }
+
+    pub(crate) fn write_end(&mut self) -> Result<()> {
+        self.writer.write_all(b"e")?;
         Ok(())
     }
 }
@@ -92,7 +95,7 @@ impl<'s, W: Write> ser::Serializer for &'s mut Serializer<W> {
     }
 
     fn serialize_i64(self, v: i64) -> Result<Self::Ok> {
-        self.write_token(Token::Integer(v))
+        self.write_integer(v)
     }
 
     fn serialize_i128(self, v: i128) -> Result<Self::Ok> {
@@ -137,7 +140,7 @@ impl<'s, W: Write> ser::Serializer for &'s mut Serializer<W> {
     }
 
     fn serialize_bytes(self, v: &[u8]) -> Result<Self::Ok> {
-        self.write_token(Token::Bytes(v))
+        self.write_bytes(v)
     }
 
     fn serialize_none(self) -> Result<Self::Ok> {
@@ -185,15 +188,15 @@ impl<'s, W: Write> ser::Serializer for &'s mut Serializer<W> {
     where
         T: ?Sized + Serialize,
     {
-        self.write_token(Token::Dictionary)?;
+        self.write_dictionary()?;
         self.serialize_str(variant)?;
         value.serialize(&mut *self)?;
-        self.write_token(Token::End)?;
+        self.write_end()?;
         Ok(())
     }
 
     fn serialize_seq(self, _len: Option<usize>) -> Result<Self::SerializeSeq> {
-        self.write_token(Token::List)?;
+        self.write_list()?;
         Ok(ListSerializer::new(self))
     }
 
@@ -216,19 +219,19 @@ impl<'s, W: Write> ser::Serializer for &'s mut Serializer<W> {
         variant: &'static str,
         len: usize,
     ) -> Result<Self::SerializeTupleVariant> {
-        self.write_token(Token::Dictionary)?;
+        self.write_dictionary()?;
         self.serialize_str(variant)?;
         let list_serializer = self.serialize_seq(Some(len))?;
         Ok(VariantSerializer::new(list_serializer))
     }
 
     fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap> {
-        self.write_token(Token::Dictionary)?;
+        self.write_dictionary()?;
         Ok(DictionarySerializer::new(self))
     }
 
     fn serialize_struct(self, _name: &'static str, _len: usize) -> Result<Self::SerializeStruct> {
-        self.write_token(Token::Dictionary)?;
+        self.write_dictionary()?;
         Ok(DictionarySerializer::new(self))
     }
 
@@ -239,7 +242,7 @@ impl<'s, W: Write> ser::Serializer for &'s mut Serializer<W> {
         variant: &'static str,
         len: usize,
     ) -> Result<Self::SerializeStructVariant> {
-        self.write_token(Token::Dictionary)?;
+        self.write_dictionary()?;
         self.serialize_str(variant)?;
         let dictionary_serializer = self.serialize_struct(variant, len)?;
         Ok(VariantSerializer::new(dictionary_serializer))

@@ -11,7 +11,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Io,
-    Model,
+    Invalid,
     Limit,
 }
 
@@ -29,10 +29,8 @@ impl Error {
             Reason::Message(_)
             | Reason::Unsupported(_)
             | Reason::UnsupportedKey(_)
-            | Reason::KeyWithoutValue
-            | Reason::ValueWithoutKey
             | Reason::UnsortedKey
-            | Reason::DuplicateKey => Kind::Model,
+            | Reason::DuplicateKey => Kind::Invalid,
             Reason::IntegerOutOfRange => Kind::Limit,
         }
     }
@@ -51,14 +49,6 @@ impl Error {
 
     pub(crate) fn unsupported_key(name: &'static str) -> Self {
         Self::new(Reason::UnsupportedKey(name))
-    }
-
-    pub(crate) fn key_without_value() -> Self {
-        Self::new(Reason::KeyWithoutValue)
-    }
-
-    pub(crate) fn value_without_key() -> Self {
-        Self::new(Reason::ValueWithoutKey)
     }
 
     pub(crate) fn unsorted_key() -> Self {
@@ -81,8 +71,6 @@ impl Display for Error {
             Reason::Message(message) => f.write_str(message),
             Reason::Unsupported(name) => write!(f, "unsupported: {name}"),
             Reason::UnsupportedKey(name) => write!(f, "unsupported key: {name}"),
-            Reason::KeyWithoutValue => f.write_str("key without value"),
-            Reason::ValueWithoutKey => f.write_str("value without key"),
             Reason::UnsortedKey => f.write_str("unsorted key"),
             Reason::DuplicateKey => f.write_str("duplicate key"),
             Reason::IntegerOutOfRange => f.write_str("integer out of range"),
@@ -125,8 +113,6 @@ enum Reason {
     Message(Box<str>),
     Unsupported(&'static str),
     UnsupportedKey(&'static str),
-    KeyWithoutValue,
-    ValueWithoutKey,
     UnsortedKey,
     DuplicateKey,
     IntegerOutOfRange,

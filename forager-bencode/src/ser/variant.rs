@@ -1,7 +1,6 @@
 use crate::ser::dictionary::DictionarySerializer;
 use crate::ser::error::{Error, Result};
 use crate::ser::list::ListSerializer;
-use crate::token::Token;
 use serde::Serialize;
 use serde::ser::{SerializeSeq, SerializeStruct, SerializeStructVariant, SerializeTupleVariant};
 use std::io::Write;
@@ -28,7 +27,7 @@ impl<W: Write> SerializeTupleVariant for VariantSerializer<ListSerializer<'_, W>
     }
 
     fn end(self) -> Result<Self::Ok> {
-        self.inner_serializer.finish()?.write_token(Token::End)?;
+        self.inner_serializer.finish()?.write_end()?;
         Ok(())
     }
 }
@@ -47,7 +46,7 @@ impl<W: Write> SerializeStructVariant
     }
 
     fn end(self) -> Result<Self::Ok> {
-        self.inner_serializer.finish()?.write_token(Token::End)?;
+        self.inner_serializer.finish()?.write_end()?;
         Ok(())
     }
 }
